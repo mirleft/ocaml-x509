@@ -41,7 +41,10 @@ let project_exn asn =
     | Error err -> Asn.S.error err in
   (dec, Asn.encode c)
 
-let err_to_msg f = Result.map_error (function `Parse msg -> `Msg msg) f
+let err_to_msg f =
+  Result.map_error (function
+      | `Parse msg -> `Msg msg
+      | `Eof msg -> `Msg ("eof " ^ msg)) f
 
 (* specified in RFC 5280 4.1.2.5.2 - "MUST NOT include fractional seconds" *)
 let generalized_time_no_frac_s =

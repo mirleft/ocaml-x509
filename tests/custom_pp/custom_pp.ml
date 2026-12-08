@@ -33,6 +33,7 @@ let decode_transports cs =
   | Ok (a, cs) ->
     if String.length cs = 0 then Ok a else Error (`Msg "trailing bytes")
   | Error (`Parse msg) -> Error (`Msg msg)
+  | Error (`Eof msg) -> Error (`Msg ("eof " ^ msg))
 
 let custom_pp ppf (oid, data) =
   if Asn.OID.equal oid fido_u2f_transport_oid then

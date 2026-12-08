@@ -123,8 +123,7 @@ let verify hash ?scheme ~signature key data =
   let open Mirage_crypto_ec in
   let ok_if_true p = if p then Ok () else Error (`Msg "bad signature") in
   let ecdsa_of_str cs =
-    Result.map_error (function `Parse s -> `Msg s)
-      (Algorithm.ecdsa_sig_of_octets cs)
+    Asn_grammars.err_to_msg (Algorithm.ecdsa_sig_of_octets cs)
   in
   let scheme = Key_type.opt_signature_scheme ?scheme (key_type key) in
   match key, scheme with
