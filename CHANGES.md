@@ -1,3 +1,11 @@
+## v1.2.1 (2026-12-08)
+
+* Adjust to asn1-combinators 0.4.0 (#199 @hannesm)
+* Test: use open_in_bin to hopefully fix the tests on windows (#200 @hannesm)
+* BUGFIX: PKCS12 limit iteration count (defaults to 100_000) (#195 @hannesm)
+* BUGFIX: BasicConstraints path length must be non-negative (#194 @hannesm)
+* BUGFIX: ensure version 1 and 2 do not include extensions (#193 @hannesm)
+
 ## v1.2.0 (2026-09-11)
 
 * BREAKING: Distinguished_name: separate equality from matching. Introduce
