@@ -1,7 +1,7 @@
 open X509
 
 let mmap file =
-  let ic = open_in file in
+  let ic = open_in_bin file in
   let ln = in_channel_length ic in
   let rs = Bytes.create ln in
   really_input ic rs 0 ln;

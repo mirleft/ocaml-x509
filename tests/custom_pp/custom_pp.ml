@@ -47,7 +47,7 @@ let custom_pp ppf (oid, data) =
 
 let () =
   let fullpath = "../regression/fido.pem" in
-  let fd = open_in fullpath in
+  let fd = open_in_bin fullpath in
   let ln = in_channel_length fd in
   let buf = Bytes.create ln in
   really_input fd buf 0 ln;

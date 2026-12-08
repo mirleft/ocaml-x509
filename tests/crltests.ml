@@ -11,8 +11,8 @@ let with_loaded_files file ~f =
   let fullpath1 = pre ^ file ^ ".pem"
   and fullpath2 = pre ^ file ^ ".crl"
   in
-  let fd1 = open_in fullpath1
-  and fd2 = open_in fullpath2
+  let fd1 = open_in_bin fullpath1
+  and fd2 = open_in_bin fullpath2
   in
   let buf1 = of_ic fd1
   and buf2 = of_ic fd2
