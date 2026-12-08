@@ -20,3 +20,8 @@ Read our [Usenix Security 2015 paper](https://www.usenix.org/conference/usenixse
 ## Installation
 
 `opam install x509` will install this library.
+
+## AI
+
+Contributions involving AI must comply with the rules set out [here](./AI.md).
+If they do not comply, we reserve the right to reject your contribution.
