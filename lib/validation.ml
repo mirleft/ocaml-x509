@@ -208,23 +208,6 @@ let ext_authority_matches_subject trusted cert =
   (* TODO: check exact rules in RFC5280 *)
   | Some (_, (None, _, _)), _                   -> true (* not mandatory *)
 
-(* t -> t list (* set *) -> t list list *)
-let rec build_paths fst rst =
-  match
-    List.filter
-      (fun x -> Distinguished_name.matches (Certificate.issuer fst) (Certificate.subject x))
-      rst
-  with
-  | [] -> [[fst]]
-  | xs ->
-    let tails =
-      List.fold_left
-        (fun acc x -> acc @ build_paths x (List.filter (fun y -> x <> y) rst))
-        [[]]
-        xs
-    in
-    List.map (fun x -> fst :: x) tails
-
 type ca_error = [
   | signature_error
   | `CAIssuerSubjectMismatch of Certificate.t
@@ -393,26 +376,29 @@ let is_server_cert_valid ip host now cert =
   | (_, _, _, false, _)         -> Error (`LeafInvalidVersion cert)
   | (_, _, _, _, false)         -> Error (`LeafInvalidExtensions cert)
 
-let signs hash pathlen trusted cert =
+let valid_cert_issuer pathlen trusted cert =
   match
     issuer_matches_subject trusted cert,
     ext_authority_matches_subject trusted cert,
-    validate_signature hash trusted cert,
     validate_path_len pathlen trusted
   with
-  | (true, true, Ok (), true) -> Ok ()
-  | (false, _, _, _)         -> Error (`ChainIssuerSubjectMismatch (trusted, cert))
-  | (_, false, _, _)         -> Error (`ChainAuthorityKeyIdSubjectKeyIdMismatch (trusted, cert))
-  | (_, _, Error e, _)       -> Error e
-  | (_, _, _, false)         -> Error (`ChainInvalidPathlen (trusted, pathlen))
+  | (true, true, true) -> Ok ()
+  | (false, _, _)      -> Error (`ChainIssuerSubjectMismatch (trusted, cert))
+  | (_, false, _)      -> Error (`ChainAuthorityKeyIdSubjectKeyIdMismatch (trusted, cert))
+  | (_, _, false)      -> Error (`ChainInvalidPathlen (trusted, pathlen))
 
 let issuer trusted cert =
   List.filter (fun p -> issuer_matches_subject p cert) trusted
 
 let rec validate_anchors revoked hash pathlen cert = function
-  | []    -> Error (`NoTrustAnchor cert)
-  | x::xs -> match signs hash pathlen x cert with
-    | Ok _    -> if revoked ~issuer:x ~cert then Error (`Revoked cert) else Ok x
+  | [] -> Error (`NoTrustAnchor cert)
+  | x::xs -> match valid_cert_issuer pathlen x cert with
+    | Ok _ ->
+      if revoked ~issuer:x ~cert then
+        Error (`Revoked cert)
+      else
+        let* () = validate_signature hash x cert in
+        Ok x
     | Error _ -> validate_anchors revoked hash pathlen cert xs
 
 let ip_prefix_of_string data =
@@ -523,7 +509,8 @@ let verify_single_chain now ?(revoked = fun ~issuer:_ ~cert:_ -> false) hash hos
     | cert :: issuer :: certs ->
       let* () = is_cert_valid now issuer in
       let* () = if revoked ~issuer ~cert then Error (`Revoked cert) else Ok () in
-      let* () = signs hash pathlen issuer cert in
+      let* () = valid_cert_issuer pathlen issuer cert in
+      let* () = validate_signature hash issuer cert in
       let* () = validate_name_constraints hosts ips issuer in
       let hosts = Host.Set.union hosts (dns_names issuer) in
       let ips = Ipaddr.Set.union ips (Certificate.ips issuer) in
@@ -546,6 +533,57 @@ let verify_chain ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anchors = fu
     let hosts, ips = Certificate.hostnames server, Certificate.ips server in
     verify_single_chain now ?revoked allowed_hashes hosts ips anchors (server :: certs)
 
+
+(* t -> t list (* set *) -> t list list *)
+let build_paths now fst rst =
+  (* first of all, figure out which of the rst are good to use *)
+  let rst =
+    List.filter (fun c ->
+        match is_cert_valid now c with
+        | Ok () -> true
+        | Error e ->
+          Log.debug (fun m -> m "dropping certificate %a: %a"
+                        Certificate.pp c pp_chain_validation_error e);
+          false)
+      rst
+  in
+  (* uniqueness *)
+  let ca_equal c c' =
+    (* public key is the same and subject is same and issuer is same *)
+    if Distinguished_name.equal (Certificate.issuer c) (Certificate.issuer c') &&
+       Distinguished_name.equal (Certificate.subject c) (Certificate.subject c') &&
+       String.equal (Public_key.fingerprint (Certificate.public_key c))
+         (Public_key.fingerprint (Certificate.public_key c'))
+    then begin
+      Log.debug (fun m -> m "Certificate %a and %a are equal" Certificate.pp c Certificate.pp c');
+      true
+    end else
+      false
+  in
+  let rst =
+    List.fold_left (fun acc c ->
+        if List.exists (ca_equal c) acc then acc else c :: acc)
+      [] rst |> List.rev
+  in
+  let rec build fst rst =
+    match
+      List.filter
+        (fun x ->
+           Distinguished_name.matches (Certificate.issuer fst) (Certificate.subject x))
+        rst
+    with
+    | [] -> [[fst]]
+    | xs ->
+      let tails =
+        List.fold_left
+          (fun acc x -> acc @ build x (List.filter (fun y -> x <> y) rst))
+          [[]]
+          xs
+      in
+      List.map (fun x -> fst :: x) tails
+  in
+  build fst rst
+
 let rec any_m e f = function
   | [] -> Error e
   | c::cs -> match f c with
@@ -560,7 +598,7 @@ let verify_chain_of_trust ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anc
     let* () = is_server_cert_valid ip host now server in
     let hosts, ips = Certificate.hostnames server, Certificate.ips server in
     (* build all paths *)
-    let paths = build_paths server certs
+    let paths = build_paths now server certs
     and anchors = List.filter (validate_time now) anchors
     in
     (* exists there one which is good? *)

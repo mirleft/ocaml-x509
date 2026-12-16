@@ -789,12 +789,12 @@ module Validation : sig
     | `Revoked of Certificate.t
   ]
 
-  (** [build_paths server rest] is [paths], which are all possible certificate
-      paths starting with [server].  These chains (C1..Cn) fulfill the predicate
-      that each certificate Cn is issued by the next one in the chain (C(n+1)):
-      the issuer of Cn matches the subject of C(n+1).  This is as described in
-      {{:https://tools.ietf.org/html/rfc4158}RFC 4158}. *)
-  val build_paths : Certificate.t -> Certificate.t list -> Certificate.t list list
+  (** [build_paths now server rest] is [paths], which are all possible
+      certificate paths starting with [server]. These chains (C1..Cn) fulfill
+      the predicate that each certificate Cn is issued by the next one in the
+      chain (C(n+1)): the issuer of Cn matches the subject of C(n+1). This is as
+      described in {{:https://tools.ietf.org/html/rfc4158}RFC 4158}. *)
+  val build_paths : Ptime.t option -> Certificate.t -> Certificate.t list -> Certificate.t list list
 
   (** The polymorphic variant of a chain validation error: either the leaf
       certificate is problematic, or the chain itself. *)
