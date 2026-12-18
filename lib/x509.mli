@@ -808,7 +808,8 @@ module Validation : sig
       against the [time]. The signature algorithm must be present in
       [allowed_hashes] (defaults to SHA-2). The X509v3 extensions of the [chain]
       are checked, then a chain of trust from [anchors] to the server
-      certificate is validated. The [anchors] are checked with {!valid_cas}.
+      certificate is validated. The [anchors] are taken as trusted input, other
+      functions {!valid_ca} are available if you want to filter them upfront.
       The path length constraints are checked. The server certificate is checked
       to contain the given [host], using {!Certificate.hostnames}. If [ip] is
       specified, the certificate is checked to contain the given [ip], using
@@ -852,7 +853,8 @@ module Validation : sig
       (using {!Certificate.hostnames}) or [ip] if specified (using
       {!Certificate.ips}; if some path is valid, using {!verify_chain}, the
       result will be [Ok] and contain the actual certificate chain and the trust
-      anchor. The [anchors] are verified to be {!valid_cas}.
+      anchor. The [anchors] are taken as trusted input, for additional checks
+      please use {!valid_ca}.
 
       Note that the KeyUsage and ExtendedKeyUsage extensions are not restricted
       - they need to be checked by the client of the API! *)

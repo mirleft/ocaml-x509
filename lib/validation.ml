@@ -534,38 +534,10 @@ let verify_chain ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anchors = fu
   | [] -> Error `EmptyCertificateChain
   | server :: certs ->
     let now = time () in
-    let anchors = valid_cas ~allowed_hashes ?time:now anchors in
+    let anchors = List.filter (validate_time now) anchors in
     let* () = is_server_cert_valid ip host now server in
     let hosts, ips = Certificate.hostnames server, Certificate.ips server in
     verify_single_chain now ?revoked allowed_hashes hosts ips anchors (server :: certs)
-
-let filter_good_certs now certs =
-  let certs =
-    List.filter (fun c ->
-        match is_cert_valid now c with
-        | Ok () -> true
-        | Error e ->
-          Log.debug (fun m -> m "dropping certificate %a: %a"
-                        Certificate.pp c pp_chain_validation_error e);
-          false)
-      certs
-  in
-  (* uniqueness *)
-  let ca_equal c c' =
-    (* public key is the same and subject is same and issuer is same *)
-    if Distinguished_name.equal (Certificate.issuer c) (Certificate.issuer c') &&
-       Distinguished_name.equal (Certificate.subject c) (Certificate.subject c') &&
-       String.equal (Public_key.fingerprint (Certificate.public_key c))
-         (Public_key.fingerprint (Certificate.public_key c'))
-    then begin
-      Log.debug (fun m -> m "Certificate %a and %a are equal" Certificate.pp c Certificate.pp c');
-      true
-    end else
-      false
-  in
-  List.fold_left (fun acc c ->
-      if List.exists (ca_equal c) acc then acc else c :: acc)
-    [] certs |> List.rev
 
 let rec any_m e f = function
   | [] -> Error e
@@ -602,9 +574,9 @@ let verify_chain_of_trust ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anc
     let* () = is_server_cert_valid ip host now server in
     let hosts, ips = Certificate.hostnames server, Certificate.ips server in
     (* filter only valid intermediate certificates *)
-    let certs = filter_good_certs now certs in
-    (* filter only valid CA certificates in trust anchors *)
-    let anchors = valid_cas ~allowed_hashes ?time:now anchors in
+    let certs = List.filter (validate_time now) certs in
+    (* filter only valid (time) CA certificates in trust anchors *)
+    let anchors = List.filter (validate_time now) anchors in
     (* explore chains *)
     let paths = build_paths server certs in
     (* exists there one which is good? *)
