@@ -522,65 +522,22 @@ let verify_single_chain now ?(revoked = fun ~issuer:_ ~cert:_ -> false) hash hos
   in
   climb hosts ips 0 chain
 
+let valid_cas ?(allowed_hashes = all_hashes) ?time cas =
+  List.filter (fun cert ->
+      match is_ca_cert_valid allowed_hashes time cert with
+      | Ok _ -> true
+      | Error e ->
+        print_endline ("issue: " ^ Fmt.to_to_string pp_ca_error e); false)
+    cas
+
 let verify_chain ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anchors = function
   | [] -> Error `EmptyCertificateChain
   | server :: certs ->
     let now = time () in
-    let anchors = List.filter (validate_time now) anchors in
+    let anchors = valid_cas ~allowed_hashes ?time:now anchors in
     let* () = is_server_cert_valid ip host now server in
     let hosts, ips = Certificate.hostnames server, Certificate.ips server in
     verify_single_chain now ?revoked allowed_hashes hosts ips anchors (server :: certs)
-
-
-(* t -> t list (* set *) -> t list list *)
-let build_paths now fst rst =
-  (* first of all, figure out which of the rst are good to use *)
-  let rst =
-    List.filter (fun c ->
-        match is_cert_valid now c with
-        | Ok () -> true
-        | Error e ->
-          Log.debug (fun m -> m "dropping certificate %a: %a"
-                        Certificate.pp c pp_chain_validation_error e);
-          false)
-      rst
-  in
-  (* uniqueness *)
-  let ca_equal c c' =
-    (* public key is the same and subject is same and issuer is same *)
-    if Distinguished_name.equal (Certificate.issuer c) (Certificate.issuer c') &&
-       Distinguished_name.equal (Certificate.subject c) (Certificate.subject c') &&
-       String.equal (Public_key.fingerprint (Certificate.public_key c))
-         (Public_key.fingerprint (Certificate.public_key c'))
-    then begin
-      Log.debug (fun m -> m "Certificate %a and %a are equal" Certificate.pp c Certificate.pp c');
-      true
-    end else
-      false
-  in
-  let rst =
-    List.fold_left (fun acc c ->
-        if List.exists (ca_equal c) acc then acc else c :: acc)
-      [] rst |> List.rev
-  in
-  let rec build fst rst =
-    match
-      List.filter
-        (fun x ->
-           Distinguished_name.matches (Certificate.issuer fst) (Certificate.subject x))
-        rst
-    with
-    | [] -> [[fst]]
-    | xs ->
-      let tails =
-        List.fold_left
-          (fun acc x -> acc @ build x (List.filter (fun y -> x <> y) rst))
-          [[]]
-          xs
-      in
-      List.map (fun x -> fst :: x) tails
-  in
-  build fst rst
 
 let filter_good_certs now certs =
   let certs =
@@ -610,19 +567,32 @@ let filter_good_certs now certs =
       if List.exists (ca_equal c) acc then acc else c :: acc)
     [] certs |> List.rev
 
-let valid_cas ?(allowed_hashes = all_hashes) ?time cas =
-  List.filter (fun cert ->
-      match is_ca_cert_valid allowed_hashes time cert with
-      | Ok _ -> true
-      | Error e ->
-        print_endline ("issue: " ^ Fmt.to_to_string pp_ca_error e); false)
-    cas
-
 let rec any_m e f = function
   | [] -> Error e
   | c::cs -> match f c with
     | Ok ta -> Ok (Some (c, ta))
     | Error _ -> any_m e f cs
+
+(* t -> t list (* set *) -> t list list *)
+let build_paths fst rst =
+  let rec build fst rst =
+    match
+      List.filter
+        (fun x ->
+           Distinguished_name.matches (Certificate.issuer fst) (Certificate.subject x))
+        rst
+    with
+    | [] -> [[fst]]
+    | xs ->
+      let tails =
+        List.fold_left
+          (fun acc x -> acc @ build x (List.filter (fun y -> x <> y) rst))
+          [[]]
+          xs
+      in
+      List.map (fun x -> fst :: x) tails
+  in
+  build fst rst
 
 let verify_chain_of_trust ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anchors = function
   | [] -> Error `EmptyCertificateChain
@@ -636,7 +606,7 @@ let verify_chain_of_trust ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anc
     (* filter only valid CA certificates in trust anchors *)
     let anchors = valid_cas ~allowed_hashes ?time:now anchors in
     (* explore chains *)
-    let paths = build_paths now server certs in
+    let paths = build_paths server certs in
     (* exists there one which is good? *)
     any_m `InvalidChain (verify_single_chain now ?revoked allowed_hashes hosts ips anchors) paths
 
