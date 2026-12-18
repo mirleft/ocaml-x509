@@ -802,18 +802,18 @@ module Validation : sig
 
   (** [verify_chain ~ip ~host ~time ~revoked ~allowed_hashes ~anchors chain] is
       [result], either [Ok] and the trust anchor used to verify the chain, or
-      [Error] and the chain error.  RFC 5280 describes the implemented
+      [Error] and the chain error. RFC 5280 describes the implemented
       {{:https://tools.ietf.org/html/rfc5280#section-6.1}path validation}
       algorithm: The validity period of the given certificates is checked
-      against the [time].  The signature algorithm must be present in
-      [allowed_hashes] (defaults to SHA-2).  The X509v3 extensions of the
-      [chain] are checked, then a chain of trust from [anchors] to the server
-      certificate is validated.  The path length constraints are checked.  The
-      server certificate is checked to contain the given [host], using
-      {!Certificate.hostnames}. If [ip] is specified, the certificate is checked
-      to contain the given [ip], using {!Certificate.ips}. The returned
-      certificate is the root of the chain, a member of the given list of
-      [anchors].
+      against the [time]. The signature algorithm must be present in
+      [allowed_hashes] (defaults to SHA-2). The X509v3 extensions of the [chain]
+      are checked, then a chain of trust from [anchors] to the server
+      certificate is validated. The [anchors] are checked with {!valid_cas}.
+      The path length constraints are checked. The server certificate is checked
+      to contain the given [host], using {!Certificate.hostnames}. If [ip] is
+      specified, the certificate is checked to contain the given [ip], using
+      {!Certificate.ips}. The returned certificate is the root of the chain, a
+      member of the given list of [anchors].
 
       Note that the KeyUsage and ExtendedKeyUsage extensions are not restricted
       - they need to be checked by the client of the API! *)
