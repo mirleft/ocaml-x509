@@ -490,10 +490,11 @@ let p256_key () =
 
 let ip_address () =
   let c = read_cert "1.1.1.1" in
-  let ta = read_cert "digicert" in
+  let chain = read_cert "digicert" in
+  let ta = read_cert "digicert-ca" in
   match
     Validation.verify_chain ~ip:(Ipaddr.of_string_exn "1.1.1.1")
-      ~host:None ~time:(fun () -> None) ~anchors:[ta] [c]
+      ~host:None ~time:(fun () -> None) ~anchors:[ta] [c;chain]
   with
   | Ok _ -> ()
   | Error ce -> Alcotest.failf "validation of IP address failed: %a"

@@ -170,6 +170,7 @@ let validate_ca_extensions { Certificate.asn = cert ; _ } =
   Extension.for_all (fun (Extension.B (k, v)) ->
       match k with
       | Extension.Key_usage
+      | Extension.Ext_key_usage
       | Extension.Basic_constraints
       | Extension.Name_constraints -> true
       | _ -> not (Extension.critical k v) )
@@ -207,23 +208,6 @@ let ext_authority_matches_subject trusted cert =
   | Some (_, (Some auth, _, _)), Some (_, au)   -> String.equal auth au
   (* TODO: check exact rules in RFC5280 *)
   | Some (_, (None, _, _)), _                   -> true (* not mandatory *)
-
-(* t -> t list (* set *) -> t list list *)
-let rec build_paths fst rst =
-  match
-    List.filter
-      (fun x -> Distinguished_name.matches (Certificate.issuer fst) (Certificate.subject x))
-      rst
-  with
-  | [] -> [[fst]]
-  | xs ->
-    let tails =
-      List.fold_left
-        (fun acc x -> acc @ build_paths x (List.filter (fun y -> x <> y) rst))
-        [[]]
-        xs
-    in
-    List.map (fun x -> fst :: x) tails
 
 type ca_error = [
   | signature_error
@@ -332,7 +316,7 @@ type validation_error = [
   | signature_error
   | leaf_validation_error
   | fingerprint_validation_error
-  | `EmptyCertificateChain
+  | chain_error
   | `InvalidChain
 ]
 
@@ -340,14 +324,10 @@ let pp_validation_error ppf = function
   | #signature_error as e -> pp_signature_error ppf e
   | #leaf_validation_error as l -> pp_leaf_validation_error ppf l
   | #fingerprint_validation_error as f -> pp_fingerprint_validation_error ppf f
-  | `EmptyCertificateChain ->
-    Fmt.string ppf "provided certificate chain is empty"
+  | #chain_error as c -> pp_chain_error ppf c
   | `InvalidChain -> Fmt.string ppf "invalid certificate chain"
 
 type r = ((Certificate.t list * Certificate.t) option, validation_error) result
-
-(* TODO RFC 5280: A certificate MUST NOT include more than one
-   instance of a particular extension. *)
 
 let is_cert_valid now cert =
   match
@@ -393,26 +373,29 @@ let is_server_cert_valid ip host now cert =
   | (_, _, _, false, _)         -> Error (`LeafInvalidVersion cert)
   | (_, _, _, _, false)         -> Error (`LeafInvalidExtensions cert)
 
-let signs hash pathlen trusted cert =
+let valid_cert_issuer pathlen trusted cert =
   match
     issuer_matches_subject trusted cert,
     ext_authority_matches_subject trusted cert,
-    validate_signature hash trusted cert,
     validate_path_len pathlen trusted
   with
-  | (true, true, Ok (), true) -> Ok ()
-  | (false, _, _, _)         -> Error (`ChainIssuerSubjectMismatch (trusted, cert))
-  | (_, false, _, _)         -> Error (`ChainAuthorityKeyIdSubjectKeyIdMismatch (trusted, cert))
-  | (_, _, Error e, _)       -> Error e
-  | (_, _, _, false)         -> Error (`ChainInvalidPathlen (trusted, pathlen))
+  | (true, true, true) -> Ok ()
+  | (false, _, _)      -> Error (`ChainIssuerSubjectMismatch (trusted, cert))
+  | (_, false, _)      -> Error (`ChainAuthorityKeyIdSubjectKeyIdMismatch (trusted, cert))
+  | (_, _, false)      -> Error (`ChainInvalidPathlen (trusted, pathlen))
 
 let issuer trusted cert =
   List.filter (fun p -> issuer_matches_subject p cert) trusted
 
 let rec validate_anchors revoked hash pathlen cert = function
-  | []    -> Error (`NoTrustAnchor cert)
-  | x::xs -> match signs hash pathlen x cert with
-    | Ok _    -> if revoked ~issuer:x ~cert then Error (`Revoked cert) else Ok x
+  | [] -> Error (`NoTrustAnchor cert)
+  | x::xs -> match valid_cert_issuer pathlen x cert with
+    | Ok _ ->
+      if revoked ~issuer:x ~cert then
+        Error (`Revoked cert)
+      else
+        let* () = validate_signature hash x cert in
+        Ok x
     | Error _ -> validate_anchors revoked hash pathlen cert xs
 
 let ip_prefix_of_string data =
@@ -523,7 +506,8 @@ let verify_single_chain now ?(revoked = fun ~issuer:_ ~cert:_ -> false) hash hos
     | cert :: issuer :: certs ->
       let* () = is_cert_valid now issuer in
       let* () = if revoked ~issuer ~cert then Error (`Revoked cert) else Ok () in
-      let* () = signs hash pathlen issuer cert in
+      let* () = valid_cert_issuer pathlen issuer cert in
+      let* () = validate_signature hash issuer cert in
       let* () = validate_name_constraints hosts ips issuer in
       let hosts = Host.Set.union hosts (dns_names issuer) in
       let ips = Ipaddr.Set.union ips (Certificate.ips issuer) in
@@ -537,6 +521,14 @@ let verify_single_chain now ?(revoked = fun ~issuer:_ ~cert:_ -> false) hash hos
   in
   climb hosts ips 0 chain
 
+let valid_cas ?(allowed_hashes = all_hashes) ?time cas =
+  List.filter (fun cert ->
+      match is_ca_cert_valid allowed_hashes time cert with
+      | Ok _ -> true
+      | Error e ->
+        print_endline ("issue: " ^ Fmt.to_to_string pp_ca_error e); false)
+    cas
+
 let verify_chain ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anchors = function
   | [] -> Error `EmptyCertificateChain
   | server :: certs ->
@@ -549,8 +541,10 @@ let verify_chain ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anchors = fu
 let rec any_m e f = function
   | [] -> Error e
   | c::cs -> match f c with
-    | Ok ta -> Ok (Some (c, ta))
+    | Ok ta -> Ok ta
     | Error _ -> any_m e f cs
+
+module M = Map.Make(Distinguished_name)
 
 let verify_chain_of_trust ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anchors = function
   | [] -> Error `EmptyCertificateChain
@@ -559,17 +553,40 @@ let verify_chain_of_trust ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anc
     (* verify server! *)
     let* () = is_server_cert_valid ip host now server in
     let hosts, ips = Certificate.hostnames server, Certificate.ips server in
-    (* build all paths *)
-    let paths = build_paths server certs
-    and anchors = List.filter (validate_time now) anchors
+    (* filter only valid intermediate certificates *)
+    let certs = List.filter (fun c -> Result.is_ok (is_cert_valid now c)) certs in
+    (* filter only valid (time) CA certificates in trust anchors *)
+    let anchors = List.filter (validate_time now) anchors in
+    let anchor_map =
+      List.fold_left (fun m a ->
+        M.update (Certificate.subject a)
+          (function None -> Some [ a ] | Some xs -> Some (a :: xs))
+          m)
+        M.empty anchors
     in
-    (* exists there one which is good? *)
-    any_m `InvalidChain (verify_single_chain now ?revoked allowed_hashes hosts ips anchors) paths
-
-let valid_cas ?(allowed_hashes = all_hashes) ?time cas =
-  List.filter (fun cert ->
-      Result.is_ok (is_ca_cert_valid allowed_hashes time cert))
-    cas
+    let im_map =
+      List.fold_left (fun m c ->
+        M.update (Certificate.subject c)
+          (function None -> Some [ c ] | Some xs -> Some (c :: xs))
+          m)
+        M.empty certs
+    in
+    let rec search so_far left current =
+      (* is there an anchor? *)
+      match M.find_opt (Certificate.issuer current) anchor_map with
+      | Some a ->
+        let chain = List.rev (current :: so_far) in
+        let* ta =
+          verify_single_chain now ?revoked allowed_hashes hosts ips a chain
+        in
+        Ok (Some (chain, ta))
+      | None -> match M.find_opt (Certificate.issuer current) left with
+        | None -> Error `InvalidChain
+        | Some im ->
+          let left = M.remove (Certificate.issuer current) left in
+          any_m `InvalidChain (search (current :: so_far) left) im
+    in
+    search [] im_map server
 
 let fingerprint_verification ?ip host now fingerprint fp = function
   | [] -> Error `EmptyCertificateChain

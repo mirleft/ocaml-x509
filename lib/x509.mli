@@ -789,13 +789,6 @@ module Validation : sig
     | `Revoked of Certificate.t
   ]
 
-  (** [build_paths server rest] is [paths], which are all possible certificate
-      paths starting with [server].  These chains (C1..Cn) fulfill the predicate
-      that each certificate Cn is issued by the next one in the chain (C(n+1)):
-      the issuer of Cn matches the subject of C(n+1).  This is as described in
-      {{:https://tools.ietf.org/html/rfc4158}RFC 4158}. *)
-  val build_paths : Certificate.t -> Certificate.t list -> Certificate.t list list
-
   (** The polymorphic variant of a chain validation error: either the leaf
       certificate is problematic, or the chain itself. *)
   type chain_error = [
@@ -809,18 +802,19 @@ module Validation : sig
 
   (** [verify_chain ~ip ~host ~time ~revoked ~allowed_hashes ~anchors chain] is
       [result], either [Ok] and the trust anchor used to verify the chain, or
-      [Error] and the chain error.  RFC 5280 describes the implemented
+      [Error] and the chain error. RFC 5280 describes the implemented
       {{:https://tools.ietf.org/html/rfc5280#section-6.1}path validation}
       algorithm: The validity period of the given certificates is checked
-      against the [time].  The signature algorithm must be present in
-      [allowed_hashes] (defaults to SHA-2).  The X509v3 extensions of the
-      [chain] are checked, then a chain of trust from [anchors] to the server
-      certificate is validated.  The path length constraints are checked.  The
-      server certificate is checked to contain the given [host], using
-      {!Certificate.hostnames}. If [ip] is specified, the certificate is checked
-      to contain the given [ip], using {!Certificate.ips}. The returned
-      certificate is the root of the chain, a member of the given list of
-      [anchors].
+      against the [time]. The signature algorithm must be present in
+      [allowed_hashes] (defaults to SHA-2). The X509v3 extensions of the [chain]
+      are checked, then a chain of trust from [anchors] to the server
+      certificate is validated. The [anchors] are taken as trusted input, other
+      functions {!valid_ca} are available if you want to filter them upfront.
+      The path length constraints are checked. The server certificate is checked
+      to contain the given [host], using {!Certificate.hostnames}. If [ip] is
+      specified, the certificate is checked to contain the given [ip], using
+      {!Certificate.ips}. The returned certificate is the root of the chain, a
+      member of the given list of [anchors].
 
       Note that the KeyUsage and ExtendedKeyUsage extensions are not restricted
       - they need to be checked by the client of the API! *)
@@ -841,7 +835,7 @@ module Validation : sig
     | signature_error
     | leaf_validation_error
     | fingerprint_validation_error
-    | `EmptyCertificateChain
+    | chain_error
     | `InvalidChain
   ]
 
@@ -851,14 +845,16 @@ module Validation : sig
 
   type r = ((Certificate.t list * Certificate.t) option, validation_error) result
 
-  (** [verify_chain_of_trust ~ip ~host ~time ~revoked ~allowed_hashes ~anchors certificates]
-      is [result].  First, all possible paths are constructed using the
-      {!build_paths} function, the first certificate of the chain is verified to
-      be a valid leaf certificate (no BasicConstraints extension) and contains
-      the given [host] (using {!Certificate.hostnames}) or [ip] if specified
-      (using {!Certificate.ips}; if some path is valid, using
-      {!verify_chain}, the result will be [Ok] and contain the actual
-      certificate chain and the trust anchor.
+  (** [verify_chain_of_trust ~ip ~host ~time ~revoked ~allowed_hashes ~anchors
+      certificates] is [result]. Possible paths are explored (in a depth-first
+      search, as specified in {{:https://tools.ietf.org/html/rfc4158}RFC 4158}),
+      the first certificate of the chain is verified to be a valid leaf
+      certificate (no BasicConstraints extension) and contains the given [host]
+      (using {!Certificate.hostnames}) or [ip] if specified (using
+      {!Certificate.ips}; if some path is valid, using {!verify_chain}, the
+      result will be [Ok] and contain the actual certificate chain and the trust
+      anchor. The [anchors] are taken as trusted input, for additional checks
+      please use {!valid_ca}.
 
       Note that the KeyUsage and ExtendedKeyUsage extensions are not restricted
       - they need to be checked by the client of the API! *)
