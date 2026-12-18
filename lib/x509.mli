@@ -852,7 +852,7 @@ module Validation : sig
       (using {!Certificate.hostnames}) or [ip] if specified (using
       {!Certificate.ips}; if some path is valid, using {!verify_chain}, the
       result will be [Ok] and contain the actual certificate chain and the trust
-      anchor.
+      anchor. The [anchors] are verified to be {!valid_cas}.
 
       Note that the KeyUsage and ExtendedKeyUsage extensions are not restricted
       - they need to be checked by the client of the API! *)

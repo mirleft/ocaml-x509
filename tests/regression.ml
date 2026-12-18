@@ -35,21 +35,16 @@ let test_jc_ca_fail () =
   | Error `InvalidChain -> ()
   | _ -> Alcotest.fail "something went wrong with jc_ca"
 
-let test_jc_ca_all_hashes () =
-  match Validation.verify_chain_of_trust ~allowed_hashes:[`SHA1] ~host:(host "jabber.ccc.de") ~time ~anchors:[cacert] [jc ; cacert] with
-  | Ok _ -> ()
-  | _ -> Alcotest.fail "something went wrong with jc_ca"
-
 let telesec = read_cert "telesec"
 let jfd = [ read_cert "jabber.fu-berlin.de" ; read_cert "fu-berlin" ; read_cert "dfn" ]
 
 let test_jfd_ca () =
-  match Validation.verify_chain_of_trust ~host:(host "jabber.fu-berlin.de") ~time ~anchors:[telesec] (jfd@[telesec]) with
+  match Validation.verify_chain_of_trust ~allowed_hashes:[`SHA1;`SHA256] ~host:(host "jabber.fu-berlin.de") ~time ~anchors:[telesec] (jfd@[telesec]) with
   | Ok _ -> ()
   | _ -> Alcotest.fail "something went wrong with jfd_ca"
 
 let test_jfd_ca' () =
-  match Validation.verify_chain_of_trust ~host:(host "jabber.fu-berlin.de") ~time ~anchors:[telesec] jfd with
+  match Validation.verify_chain_of_trust ~allowed_hashes:[`SHA1;`SHA256] ~host:(host "jabber.fu-berlin.de") ~time ~anchors:[telesec] jfd with
   | Ok _ -> ()
   | _ -> Alcotest.fail "something went wrong with jfd_ca'"
 
@@ -646,7 +641,6 @@ let regression_tests = [
   "Sign with an intermediate CA", `Quick, sign_with_intermediate ;
   "RSA: key too small (jc_jc)", `Quick, test_jc_jc ;
   "jc_ca", `Quick, test_jc_ca_fail ;
-  "jc_ca", `Quick, test_jc_ca_all_hashes ;
   "jfd_ca", `Quick, test_jfd_ca ;
   "jfd_ca'", `Quick, test_jfd_ca' ;
   "SAN dir explicit or implicit", `Quick, test_izenpe ;
