@@ -789,13 +789,6 @@ module Validation : sig
     | `Revoked of Certificate.t
   ]
 
-  (** [build_paths now server rest] is [paths], which are all possible
-      certificate paths starting with [server]. These chains (C1..Cn) fulfill
-      the predicate that each certificate Cn is issued by the next one in the
-      chain (C(n+1)): the issuer of Cn matches the subject of C(n+1). This is as
-      described in {{:https://tools.ietf.org/html/rfc4158}RFC 4158}. *)
-  val build_paths : Ptime.t option -> Certificate.t -> Certificate.t list -> Certificate.t list list
-
   (** The polymorphic variant of a chain validation error: either the leaf
       certificate is problematic, or the chain itself. *)
   type chain_error = [
@@ -851,14 +844,15 @@ module Validation : sig
 
   type r = ((Certificate.t list * Certificate.t) option, validation_error) result
 
-  (** [verify_chain_of_trust ~ip ~host ~time ~revoked ~allowed_hashes ~anchors certificates]
-      is [result].  First, all possible paths are constructed using the
-      {!build_paths} function, the first certificate of the chain is verified to
-      be a valid leaf certificate (no BasicConstraints extension) and contains
-      the given [host] (using {!Certificate.hostnames}) or [ip] if specified
-      (using {!Certificate.ips}; if some path is valid, using
-      {!verify_chain}, the result will be [Ok] and contain the actual
-      certificate chain and the trust anchor.
+  (** [verify_chain_of_trust ~ip ~host ~time ~revoked ~allowed_hashes ~anchors
+      certificates] is [result]. Possible paths are explored (in a depth-first
+      search, as specified in {{:https://tools.ietf.org/html/rfc4158}RFC 4158}),
+      the first certificate of the chain is verified to be a valid leaf
+      certificate (no BasicConstraints extension) and contains the given [host]
+      (using {!Certificate.hostnames}) or [ip] if specified (using
+      {!Certificate.ips}; if some path is valid, using {!verify_chain}, the
+      result will be [Ok] and contain the actual certificate chain and the trust
+      anchor.
 
       Note that the KeyUsage and ExtendedKeyUsage extensions are not restricted
       - they need to be checked by the client of the API! *)
