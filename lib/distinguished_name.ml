@@ -260,6 +260,11 @@ let equal a b =
   List.length a = List.length b &&
   List.for_all2 Relative_distinguished_name.equal a b
 
+let compare a b =
+  match Int.compare (List.length a) (List.length b) with
+  | 0 -> List.compare Relative_distinguished_name.compare a b
+  | n -> n
+
 let matches a b =
   let attributes rdn =
     List.sort compare_attribute_for_matching (Relative_distinguished_name.elements rdn)

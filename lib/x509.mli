@@ -835,7 +835,7 @@ module Validation : sig
     | signature_error
     | leaf_validation_error
     | fingerprint_validation_error
-    | `EmptyCertificateChain
+    | chain_error
     | `InvalidChain
   ]
 
