@@ -633,10 +633,12 @@ let sign_with_intermediate () =
                        Validation.pp_chain_error error
   in
   check_chain leaf;
+  print_endline "here";
   let mixed_leaf = Signing_request.sign request ~valid_from ~valid_until
       ~extensions:leaf_extensions intermediate_key (name ~encoding:`UTF8 "intermediate")
       |> get "sign mixed-encoding leaf" in
   check_chain mixed_leaf;
+  print_endline "there";
   match Validation.verify_chain_of_trust ~host:None ~time ~anchors:[root]
           [mixed_leaf; intermediate] with
   | Ok _ -> ()

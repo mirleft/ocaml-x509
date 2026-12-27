@@ -583,7 +583,9 @@ let verify_chain_of_trust ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anc
       | None -> match M.find_opt (Certificate.issuer current) left with
         | None -> Error `InvalidChain
         | Some im ->
+          (* should we only remove the IM we're actually trying, or all of them (as now) from left? *)
           let left = M.remove (Certificate.issuer current) left in
+          (* tail-rec? *)
           any_m `InvalidChain (search (current :: so_far) left) im
     in
     search [] im_map server
