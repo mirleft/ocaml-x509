@@ -166,8 +166,8 @@ let decrypt_cbc ?(effective = 128) ~key ~iv data =
   let block = 8 in
   let key = key_expansion effective key in
   let l = String.length data in
-  if l mod block <> 0 then
-    invalid_arg ("RC2: length " ^ string_of_int l ^ " not of block size");
+  if l mod block <> 0 || l = 0 then
+    invalid_arg ("RC2: length " ^ string_of_int l ^ " not of block size or 0");
   let dst = Bytes.create l in
   for i = 0 to pred ((l + pred block) / block) do
     decrypt_one ~key ~data ~off:(i * block) dst
