@@ -1,3 +1,18 @@
+## v1.3.0 (2026-12-27)
+
+* Crl_reason extension: avoid Not_found exception in decoding a certificate
+  (#203 @hannesm, fixes #202 @vouillon)
+* RC2: ensure data and IV is of block size, PKCS12 catch decrypt exceptions
+  (#205 @hannesm 98927e5bf031cea40d6725d2820f5210b144799e 7e65da1bd1c5e788a6ebe8874d0ffc14a53338c0)
+* Public_key.verify: ensure RSA keys are >= 1024 and <= 8192 bits (#206 @hannesm)
+* Validation.verify_chain_of_trust: integrate path building, use maps
+  (#201 @hannesm)
+* NameConstraint: fix validation of critical directoryName, and wildcard with
+  exclusions (#208 @Julien-T)
+* Documentation: clarify that CRL.is_revoked and Authenticator.chain_of_trust
+  don't check the validity of the provided CRLs (reported by @vouillon #204,
+  f5c7dbafcb1020fd01fc605cc68433456cd7918f @hannesm)
+
 ## v1.2.1 (2026-12-08)
 
 * Adjust to asn1-combinators 0.4.0 (#199 @hannesm)
