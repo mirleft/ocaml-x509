@@ -125,14 +125,23 @@ let verify hash ?scheme ~signature key data =
   let ecdsa_of_str cs =
     Asn_grammars.err_to_msg (Algorithm.ecdsa_sig_of_octets cs)
   in
+  let good_key key =
+    let bits = Mirage_crypto_pk.Rsa.pub_bits key in
+    if bits >= 1024 && bits <= 8192 then
+      Ok ()
+    else
+      Error (`Msg "RSA public key should be between 1024 and 8192 bits")
+  in
   let scheme = Key_type.opt_signature_scheme ?scheme (key_type key) in
   match key, scheme with
   | `RSA key, `RSA_PSS ->
+    let* () = good_key key in
     let module H = (val (Digestif.module_of_hash' hash)) in
     let module PSS = Mirage_crypto_pk.Rsa.PSS(H) in
     let* d = hashed hash data in
     ok_if_true (PSS.verify ~key ~signature (`Digest d))
   | `RSA key, `RSA_PKCS1 ->
+    let* () = good_key key in
     let hashp x = x = hash in
     let* d = hashed hash data in
     ok_if_true (Mirage_crypto_pk.Rsa.PKCS1.verify ~hashp ~key ~signature (`Digest d))
