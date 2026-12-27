@@ -1111,8 +1111,8 @@ module CRL : sig
       matches the subject of [cert] using {!Distinguished_name.matches}, and
       validates the digital signature of the revocation list. The used hash
       algorithm must be in the [allowed_hashes] (defaults to SHA-2).
-      If [time] is provided, it must be after [this_update]
-      and before [next_update] of [t]. *)
+      If [time] is provided, it must be after {!this_update}
+      and before {!next_update} of [t]. *)
   val verify : t -> ?allowed_hashes:Digestif.hash' list ->
     ?time:Ptime.t -> Certificate.t -> (unit, [> verification_error ]) result
 
@@ -1121,7 +1121,8 @@ module CRL : sig
       subject of [issuer] must match the issuer of the CRL using
       {!Distinguished_name.matches}. Nonmatching CRLs are ignored; [false] does
       not establish that [cert] is unrevoked. The hash algorithm used for signing
-      must be in [allowed_hashes] (defaults to SHA-2). *)
+      must be in [allowed_hashes] (defaults to SHA-2). The time ({!this_update}
+      and {!next_update}) of the CRL are not validated. *)
   val is_revoked : ?allowed_hashes:Digestif.hash' list ->
     issuer:Certificate.t -> cert:Certificate.t -> t list -> bool
 
@@ -1168,7 +1169,9 @@ module Authenticator : sig
       an implementation of the algorithm described in
       {{:https://tools.ietf.org/html/rfc5280#section-6.1}RFC 5280}, using
       {!Validation.verify_chain_of_trust}.  The given trust anchors are not
-      validated, you can filter them with {!Validation.valid_cas} if desired. *)
+      validated, you can filter them with {!Validation.valid_cas} if desired.
+      The time ({!this_update} and {!next_update}) of the given CRLs are not
+      validated. *)
   val chain_of_trust : time:(unit -> Ptime.t option) -> ?crls:CRL.t list ->
     ?allowed_hashes:Digestif.hash' list -> Certificate.t list -> t
 
