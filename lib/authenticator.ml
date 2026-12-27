@@ -6,7 +6,8 @@ type t = ?ip:Ipaddr.t -> host:[`host] Domain_name.t option ->
 let chain_of_trust ~time ?crls ?(allowed_hashes = Validation.sha2) cas =
   let revoked = match crls with
     | None -> None
-    | Some crls -> Some (Crl.is_revoked crls ~allowed_hashes)
+    | Some crls ->
+      Some (fun ?time ~issuer cert -> Crl.is_revoked ~allowed_hashes ?time ~issuer ~cert crls)
   in
   fun ?ip ~host certificates ->
     Validation.verify_chain_of_trust ?ip ~host ~time ?revoked ~allowed_hashes

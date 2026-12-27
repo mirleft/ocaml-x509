@@ -412,7 +412,7 @@ let issuer trusted cert =
 let rec validate_anchors revoked hash pathlen cert = function
   | []    -> Error (`NoTrustAnchor cert)
   | x::xs -> match signs hash pathlen x cert with
-    | Ok _    -> if revoked ~issuer:x ~cert then Error (`Revoked cert) else Ok x
+    | Ok _    -> if revoked ?time:None ~issuer:x cert then Error (`Revoked cert) else Ok x
     | Error _ -> validate_anchors revoked hash pathlen cert xs
 
 let ip_prefix_of_string data =
@@ -518,11 +518,11 @@ let dns_names { Certificate.asn = cert ; _ } =
   | Some names -> names
   | None -> Host.Set.empty
 
-let verify_single_chain now ?(revoked = fun ~issuer:_ ~cert:_ -> false) hash hosts ips anchors chain =
+let verify_single_chain now ?(revoked = fun ?time:_ ~issuer:_ _ -> false) hash hosts ips anchors chain =
   let rec climb hosts ips pathlen = function
     | cert :: issuer :: certs ->
       let* () = is_cert_valid now issuer in
-      let* () = if revoked ~issuer ~cert then Error (`Revoked cert) else Ok () in
+      let* () = if revoked ?time:now ~issuer cert then Error (`Revoked cert) else Ok () in
       let* () = signs hash pathlen issuer cert in
       let* () = validate_name_constraints hosts ips issuer in
       let hosts = Host.Set.union hosts (dns_names issuer) in

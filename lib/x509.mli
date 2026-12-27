@@ -826,7 +826,7 @@ module Validation : sig
       - they need to be checked by the client of the API! *)
   val verify_chain : ?ip:Ipaddr.t -> host:[`host] Domain_name.t option ->
     time:(unit -> Ptime.t option) ->
-    ?revoked:(issuer:Certificate.t -> cert:Certificate.t -> bool) ->
+    ?revoked:(?time:Ptime.t -> issuer:Certificate.t -> Certificate.t -> bool) ->
     ?allowed_hashes:Digestif.hash' list ->
     anchors:(Certificate.t list) -> Certificate.t list ->
     (Certificate.t, [> chain_error ]) result
@@ -865,7 +865,7 @@ module Validation : sig
   val verify_chain_of_trust :
     ?ip:Ipaddr.t -> host:[`host] Domain_name.t option ->
     time:(unit -> Ptime.t option) ->
-    ?revoked:(issuer:Certificate.t -> cert:Certificate.t -> bool) ->
+    ?revoked:(?time:Ptime.t -> issuer:Certificate.t -> Certificate.t -> bool) ->
     ?allowed_hashes:Digestif.hash' list ->
     anchors:(Certificate.t list) -> Certificate.t list -> r
 
