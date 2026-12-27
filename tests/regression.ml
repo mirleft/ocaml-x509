@@ -32,8 +32,10 @@ let test_jc_jc () =
 
 let test_jc_ca_fail () =
   match Validation.verify_chain_of_trust ~host:(host "jabber.ccc.de") ~time ~anchors:[cacert] [jc ; cacert] with
-  | Error `InvalidChain -> ()
-  | _ -> Alcotest.fail "something went wrong with jc_ca"
+  | Error `Hash_not_allowed _ -> ()
+  | Error e -> Alcotest.failf "something went wrong with jc_ca (expected hash not allowed, got %a"
+                 Validation.pp_validation_error e
+  | Ok _ -> Alcotest.fail "chain validated when it shouldn't"
 
 let test_jc_ca_all_hashes () =
   match Validation.verify_chain_of_trust ~allowed_hashes:[`SHA1] ~host:(host "jabber.ccc.de") ~time ~anchors:[cacert] [jc ; cacert] with

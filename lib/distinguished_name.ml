@@ -262,7 +262,17 @@ let equal a b =
 
 let compare a b =
   match Int.compare (List.length a) (List.length b) with
-  | 0 -> List.compare Relative_distinguished_name.compare a b
+  | 0 -> List.compare (fun a b ->
+      match
+        Int.compare
+          (Relative_distinguished_name.cardinal a)
+          (Relative_distinguished_name.cardinal b)
+      with
+      | 0 -> List.compare compare_attribute_for_matching
+               (Relative_distinguished_name.elements a)
+               (Relative_distinguished_name.elements b)
+      | n -> n)
+      a b
   | n -> n
 
 let matches a b =
