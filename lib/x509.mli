@@ -1125,8 +1125,10 @@ module CRL : sig
       subject of [issuer] must match the issuer of the CRL using
       {!Distinguished_name.matches}. Nonmatching CRLs are ignored; [false] does
       not establish that [cert] is unrevoked. The hash algorithm used for signing
-      must be in [allowed_hashes] (defaults to SHA-2). *)
-  val is_revoked : ?allowed_hashes:Digestif.hash' list ->
+      must be in [allowed_hashes] (defaults to SHA-2). If [time] is provided, the
+      [crls] must be valid: [time] must be after [this_update] and before
+      [next_update]. *)
+  val is_revoked : ?allowed_hashes:Digestif.hash' list -> ?time:Ptime.t ->
     issuer:Certificate.t -> cert:Certificate.t -> t list -> bool
 
   (** {1 Construction and signing of CRLs} *)

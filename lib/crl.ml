@@ -151,6 +151,19 @@ let pp_verification_error ppf = function
       (Ptime.pp_human ~tz_offset_s:0 ()) scheduled
       (Ptime.pp_human ~tz_offset_s:0 ()) now
 
+let time_valid ?time subj { asn ; _ } =
+  match time with
+  | None -> Ok ()
+  | Some x ->
+    let* () =
+      guard (Ptime.is_later ~than:asn.tbs_crl.this_update x)
+        (`Not_yet_valid (subj, x, asn.tbs_crl.this_update))
+    in
+    match asn.tbs_crl.next_update with
+    | None -> Ok ()
+    | Some y -> guard (Ptime.is_earlier ~than:y x)
+                  (`Next_update_scheduled (subj, x, y))
+
 let verify ({ asn ; _ } as crl) ?allowed_hashes ?time cert =
   let subj = Certificate.subject cert in
   let* () =
@@ -158,19 +171,7 @@ let verify ({ asn ; _ } as crl) ?allowed_hashes ?time cert =
       (Distinguished_name.matches asn.tbs_crl.issuer subj)
       (`Issuer_subject_mismatch (asn.tbs_crl.issuer, subj))
   in
-  let* () =
-    match time with
-    | None -> Ok ()
-    | Some x ->
-      let* () =
-        guard (Ptime.is_later ~than:asn.tbs_crl.this_update x)
-          (`Not_yet_valid (subj, x, asn.tbs_crl.this_update))
-      in
-      match asn.tbs_crl.next_update with
-      | None -> Ok ()
-      | Some y -> guard (Ptime.is_earlier ~than:y x)
-                    (`Next_update_scheduled (subj, x, y))
-  in
+  let* () = time_valid ?time subj crl in
   validate ?allowed_hashes crl (Certificate.public_key cert)
 
 let reason (revoked : revoked_cert) =
@@ -178,25 +179,28 @@ let reason (revoked : revoked_cert) =
   | Some (_, x) -> Some x
   | None -> None
 
-let is_revoked ?allowed_hashes ~issuer:super ~cert (crls : t list) =
+let is_revoked ?allowed_hashes ?time ~issuer:super ~cert (crls : t list) =
   List.exists (fun crl ->
       if
         Distinguished_name.matches (Certificate.subject super) (issuer crl)
       then
-        match validate ?allowed_hashes crl (Certificate.public_key super) with
+        match time_valid ?time (Certificate.subject super) crl with
+        | Error _e -> false
         | Ok () ->
-          begin try
-              let entry = List.find
-                  (fun r -> String.equal (Certificate.serial cert) r.serial)
-                  (revoked_certificates crl)
-              in
-              match reason entry with
-              | None -> true
-              | Some `Remove_from_CRL -> false
-              | Some _ -> true
-            with Not_found -> false
-          end
-        | Error _ -> false
+          match validate ?allowed_hashes crl (Certificate.public_key super) with
+          | Ok () ->
+            begin try
+                let entry = List.find
+                    (fun r -> String.equal (Certificate.serial cert) r.serial)
+                    (revoked_certificates crl)
+                in
+                match reason entry with
+                | None -> true
+                | Some `Remove_from_CRL -> false
+                | Some _ -> true
+              with Not_found -> false
+            end
+          | Error _ -> false
       else
         false)
     crls
