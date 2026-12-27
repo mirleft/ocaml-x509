@@ -522,11 +522,8 @@ let verify_single_chain now ?(revoked = fun ~issuer:_ ~cert:_ -> false) hash hos
   climb hosts ips 0 chain
 
 let valid_cas ?(allowed_hashes = all_hashes) ?time cas =
-  List.filter (fun cert ->
-      match is_ca_cert_valid allowed_hashes time cert with
-      | Ok _ -> true
-      | Error e ->
-        print_endline ("issue: " ^ Fmt.to_to_string pp_ca_error e); false)
+  List.filter
+    (fun cert -> Result.is_ok (is_ca_cert_valid allowed_hashes time cert))
     cas
 
 let verify_chain ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anchors = function
