@@ -521,11 +521,6 @@ let verify_single_chain now ?(revoked = fun ~issuer:_ ~cert:_ -> false) hash hos
   in
   climb hosts ips 0 chain
 
-let valid_cas ?(allowed_hashes = all_hashes) ?time cas =
-  List.filter
-    (fun cert -> Result.is_ok (is_ca_cert_valid allowed_hashes time cert))
-    cas
-
 let verify_chain ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anchors = function
   | [] -> Error `EmptyCertificateChain
   | server :: certs ->
@@ -586,6 +581,11 @@ let verify_chain_of_trust ?ip ~host ~time ?revoked ?(allowed_hashes = sha2) ~anc
           any_m `InvalidChain (search (current :: so_far) left) im
     in
     search [] im_map server
+
+let valid_cas ?(allowed_hashes = all_hashes) ?time cas =
+  List.filter
+    (fun cert -> Result.is_ok (is_ca_cert_valid allowed_hashes time cert))
+    cas
 
 let fingerprint_verification ?ip host now fingerprint fp = function
   | [] -> Error `EmptyCertificateChain
