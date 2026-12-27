@@ -412,12 +412,19 @@ let ip_prefix_of_string data =
     Ok (Ipaddr.V6 prefix)
   | _ -> Error (`Msg "don't know how to decode the IP prefix")
 
+let dns_name_overlaps_subtree (kind, name) subtree =
+  Domain_name.is_subdomain ~subdomain:name ~domain:subtree ||
+  (* A wildcard also covers each immediate child of its suffix. *)
+  (kind = `Wildcard &&
+   Domain_name.count_labels subtree = Domain_name.count_labels name + 1 &&
+   Domain_name.is_subdomain ~subdomain:subtree ~domain:name)
+
 let validate_name_constraints hosts ips { Certificate.asn = cert ; _ } =
   let exts = cert.tbs_cert.extensions in
   let guard p err = if p then Ok () else Error err in
   match Extension.(find Name_constraints exts) with
   | None -> Ok ()
-  | Some (_, (permitted, excluded)) ->
+  | Some (critical, (permitted, excluded)) ->
     let* () =
       List.fold_left (fun acc (nc, min, max) ->
           let* () = acc in
@@ -425,13 +432,11 @@ let validate_name_constraints hosts ips { Certificate.asn = cert ; _ } =
           let* () = guard (max = None) (`Msg "name constraint max <> None") in
           match nc with
           | General_name.B (General_name.DNS, xs) ->
-            (* we need to match that none of hosts is here, and the special match with .example.com *)
             List.fold_left (fun acc name ->
                 let* dn = Domain_name.of_string name in
                 Host.Set.fold (fun n acc ->
                     let* () = acc in
-                    guard (not (Domain_name.equal (snd n) dn) &&
-                           not (Domain_name.is_subdomain ~subdomain:(snd n) ~domain:dn))
+                    guard (not (dns_name_overlaps_subtree n dn))
                       (`Msg "domain name is excluded"))
                   hosts acc)
               (Ok ()) xs
@@ -446,6 +451,7 @@ let validate_name_constraints hosts ips { Certificate.asn = cert ; _ } =
                       (`Msg "ip address is excluded"))
                   ips acc)
               (Ok ()) xs
+          | _ when critical -> Error (`Msg "unsupported critical name constraint")
           | _ -> Ok ())
         (Ok ()) excluded
     in
@@ -473,6 +479,7 @@ let validate_name_constraints hosts ips { Certificate.asn = cert ; _ } =
                 (Ok ips) xs
             in
             Ok (dns, ips)
+          | _ when critical -> Error (`Msg "unsupported critical name constraint")
           | _ -> Ok (dns, ips))
         (Ok ([], [])) permitted
     in

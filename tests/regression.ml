@@ -820,7 +820,46 @@ let name_constraints_excluded () =
     [ "www.example.com", true ;
       "www.example.net", true ;
       "blocked.example.com", false ;
-      "www.blocked.example.com", false ]
+      "www.blocked.example.com", false ;
+      "*.blocked.example.com", false ;
+      "*.other.example.com", true ]
+
+let wildcard_exclusions_at_issuance () =
+  let request = csr "wild-bar" in (* contains *.bar.com *)
+  let now = Ptime_clock.now () in
+  let _, ca_key = Utils.key () in
+  let issue excluded =
+    let extensions = dns_name_constraints ~permitted:[] ~excluded:[excluded] in
+    let ca = Utils.selfsigned ~now ~priv:ca_key extensions in
+    let valid_from, valid_until = Certificate.validity ca in
+    Signing_request.sign_certificate request ~valid_from ~valid_until ca_key ca
+  in
+  let check (excluded, allowed) =
+    match issue excluded, allowed with
+    | Error (`Msg "domain name is excluded"), false | Ok _, true -> ()
+    | _ -> Alcotest.failf "unexpected issuance decision for exclusion %s" excluded
+  in
+  List.iter check [ "one.bar.com", false ; "two.one.bar.com", true ]
+
+let unsupported_name_constraints () =
+  let now = Ptime_clock.now () in
+  let _, ca_key = Utils.key () and _, priv = Utils.key () in
+  let subject = Utils.cn "service" in
+  let subtree dn = General_name.B (General_name.Directory, [dn]), 0, None in
+  let check critical subtrees =
+    let extensions =
+      Extension.add Extension.Name_constraints (critical, subtrees) (Utils.ca_exts ())
+    in
+    let ca = Utils.selfsigned ~now ~priv:ca_key extensions in
+    let leaf = Utils.cert ~now ~ca_key ~priv ~name:subject Utils.leaf_exts (Certificate.subject ca) in
+    match Validation.verify_chain ~host:None ~time ~anchors:[ca] [leaf], critical with
+    | Error (`Msg "unsupported critical name constraint"), true | Ok _, false -> ()
+    | _ -> Alcotest.fail "unexpected handling of an unsupported name constraint"
+  in
+  List.iter (fun critical ->
+      check critical ([subtree subject], []) ;
+      check critical ([], [subtree (Utils.cn "other")]))
+    [true ; false]
 
 let name_constraints_chain () =
   let now = Ptime_clock.now () in
@@ -887,10 +926,42 @@ let ip_name_constraints_union () =
   | Error _ -> Alcotest.fail "expected an IP name constraint error"
   | Ok _ -> Alcotest.fail "expected outside IP address to be rejected"
 
+let nc_critical_unknown () =
+  let cert encoded =
+    Certificate.decode_der (Base64.decode_exn encoded) |> Result.get_ok
+  in
+  let root = cert
+      "MIHvMIGioAMCAQICAQEwBQYDK2VwMA8xDTALBgNVBAMMBFJvb3QwHhcNMjUwMTAxMDAwMDAw\
+       WhcNMzAwMTAxMDAwMDAwWjAPMQ0wCwYDVQQDDARSb290MCowBQYDK2VwAyEAA9FqqDqeXiWi\
+       6NKNxkSyU+h2VCCo9tSAnG38teD0Z4ijIzAhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/\
+       BAQDAgGGMAUGAytlcANBALptk9LC6llOdzJdLr1pM9coyX8JzEb/dTAgj6JjtY28eJzhHcJn\
+       7oGa6PJoDmba6QTyvZ2VmpqQt3UG0G1bgAg="
+  and intermediate = cert
+      "MIIBHzCB0qADAgECAgECMAUGAytlcDAPMQ0wCwYDVQQDDARSb290MB4XDTI1MDEwMTAwMDAw\
+       MFoXDTMwMDEwMTAwMDAwMFowFzEVMBMGA1UEAwwMSW50ZXJtZWRpYXRlMCowBQYDK2VwAyEA\
+       B5DyOBX6ysI5D18Gd0LLS8t71pNlHAp2fwp7aqYkZ+CjSzBJMA8GA1UdEwEB/wQFMAMBAf8w\
+       DgYDVR0PAQH/BAQDAgGGMCYGA1UdHgEB/wQcMBqgGDAWpBQwEjEQMA4GA1UECgwHRXhhbXBs\
+       ZTAFBgMrZXADQQBZvg/hxnMkbMFE05eUJqv9UPwAqk1WtQeXBehOxE5XoHqi7j6V5nqilGV+\
+       hxukqL4A/3vYcxXmbSrFXRuAc1cK"
+  and leaf = cert
+      "MIIBCTCBvKADAgECAgEDMAUGAytlcDAXMRUwEwYDVQQDDAxJbnRlcm1lZGlhdGUwHhcNMjUw\
+       MTAxMDAwMDAwWhcNMzAwMTAxMDAwMDAwWjAkMRAwDgYDVQQKDAdFeGFtcGxlMRAwDgYDVQQD\
+       DAdTZXJ2aWNlMCowBQYDK2VwAyEAY4DVm72pOENtk5Kiueb94n+uZphSeBybu4kWxpUCV7uj\
+       IDAeMAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMAUGAytlcANBAGcyYAB5BCZXMisq\
+       QVdknAIAqBvSDjTUBO0T1oWNqU4bozXJW1S6VJG5NBfKdQ+Z6vLq2O+4PuloZti6Fe68dgs="
+  in
+  let time () = Ptime.of_date_time ((2026, 01, 01), ((00, 00, 00), 0)) in
+  match Validation.verify_chain ~host:None ~time ~anchors:[root] [leaf; intermediate] with
+  | Ok _ -> Alcotest.fail "accepted chain, should be rejected"
+  | Error _ -> ()
+
 let name_constraints_tests = [
   "Permitted name constraints form a union", `Quick, name_constraints_union ;
   "Permitted IP name constraints form a union", `Quick, ip_name_constraints_union ;
   "Every DNS SAN must be permitted", `Quick, name_constraints_all_dns_names ;
   "Excluded names take precedence", `Quick, name_constraints_excluded ;
+  "Wildcard exclusions at issuance", `Quick, wildcard_exclusions_at_issuance ;
+  "Unsupported critical name constraints", `Quick, unsupported_name_constraints ;
   "Permitted names intersect across CAs", `Quick, name_constraints_chain ;
+  "Critical unknown name constraints", `Quick, nc_critical_unknown ;
 ]
