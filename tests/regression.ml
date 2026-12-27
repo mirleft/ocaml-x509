@@ -642,6 +642,19 @@ let sign_with_intermediate () =
   | Error error -> Alcotest.failf "expected mixed-encoding path to validate: %a"
                      Validation.pp_validation_error error
 
+let decode_doesnt_raise_crl_reason () =
+  let data = {|
+3081ec30819fa003020102020101300506032b657030173115301306035504030c0c6578616d
+706c652e746573743020170d3030303130313030303030305a180f3231303030313031303030
+3030305a30173115301306035504030c0c6578616d706c652e74657374302a300506032b6570
+0321003066afb33f8e4222d4ae428309651c8bbd274a8241b14a12e33039063817e895a30e30
+0c300a0603551d1504030a0107300506032b6570034100ec9f785a0d0855cafe193e5dcbc205
+500c39bfd6c6452bb751932fcfa8c9b299eee8413e92a39d692d1207e17d231a343d4b39b962
+79449c60bfde85e0146808|} in
+  let data = Ohex.decode data in
+  try ignore (X509.Certificate.decode_der data) with
+  | _ -> Alcotest.fail "Expected no exception for decoding"
+
 let regression_tests = [
   "Sign with an intermediate CA", `Quick, sign_with_intermediate ;
   "RSA: key too small (jc_jc)", `Quick, test_jc_jc ;
@@ -674,6 +687,7 @@ let regression_tests = [
   "p256 with sha384", `Quick, p256_sha384 ;
   "rsa public key", `Quick, rsa_pub ;
   "rsa private key", `Quick, rsa_priv ;
+  "decode doesn't raise CRL reason", `Quick, decode_doesnt_raise_crl_reason ;
 ] @ List.flatten (List.map (fun file ->
     [ "public " ^ file, `Quick, ec_pub ("pub_" ^ file) ;
       "private " ^ file, `Quick, ec_priv ("priv_" ^ file) ("pub_" ^ file)

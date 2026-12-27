@@ -599,7 +599,11 @@ module Asn = struct
       ]
     in
     let rev = List.map (fun (k, v) -> (v, k)) alist in
-    enumerated (fun i -> List.assoc i alist) (fun k -> List.assoc k rev)
+    enumerated (fun i ->
+        match List.assoc_opt i alist with
+        | Some x -> x
+        | None -> Asn.S.parse_error "Unknown crl reason %u" i)
+      (fun k -> List.assoc k rev)
 
   let gen_names_of_str, gen_names_to_str       = project_exn General_name.Asn.gen_names
   and auth_key_id_of_str, auth_key_id_to_str   = project_exn authority_key_id
