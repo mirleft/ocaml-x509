@@ -317,17 +317,20 @@ let pkcs12_decrypt algo password data =
   in
   let open Mirage_crypto in
   let* data =
-    match algo with
-    | SHA_RC2_40_CBC _ | SHA_RC2_128_CBC _ ->
-      Ok (Rc2.decrypt_cbc ~effective:(key_len * 8) ~key ~iv data)
-    | SHA_RC4_40 _ | SHA_RC4_128 _ ->
-      let key = ARC4.of_secret key in
-      let { ARC4.message ; _ } = ARC4.decrypt ~key data in
-      Ok message
-    | SHA_3DES_CBC _ ->
-      let key = DES.CBC.of_secret key in
-      Ok (DES.CBC.decrypt ~key ~iv data)
-    | _ -> Error (`Msg "encryption algorithm not supported")
+    try
+      match algo with
+      | SHA_RC2_40_CBC _ | SHA_RC2_128_CBC _ ->
+        Ok (Rc2.decrypt_cbc ~effective:(key_len * 8) ~key ~iv data)
+      | SHA_RC4_40 _ | SHA_RC4_128 _ ->
+        let key = ARC4.of_secret key in
+        let { ARC4.message ; _ } = ARC4.decrypt ~key data in
+        Ok message
+      | SHA_3DES_CBC _ ->
+        let key = DES.CBC.of_secret key in
+        Ok (DES.CBC.decrypt ~key ~iv data)
+      | _ -> Error (`Msg "encryption algorithm not supported")
+    with
+    Invalid_argument x -> Error (`Msg ("decryption failed with " ^ x))
   in
   Ok (unpad data)
 
@@ -350,10 +353,14 @@ let pkcs5_2_decrypt kdf enc password data =
       Ok (salt, iterations, prf)
     | _ -> Error (`Msg "expected kdf being pbkdf2")
   in
-  let key = Pbkdf.pbkdf2 ~prf ~password ~salt ~count ~dk_len in
-  let key = Mirage_crypto.AES.CBC.of_secret key in
-  let msg = Mirage_crypto.AES.CBC.decrypt ~key ~iv data in
-  Ok (unpad msg)
+  try
+    let key = Pbkdf.pbkdf2 ~prf ~password ~salt ~count ~dk_len in
+    let key = Mirage_crypto.AES.CBC.of_secret key in
+    let msg = Mirage_crypto.AES.CBC.decrypt ~key ~iv data in
+    Ok (unpad msg)
+  with
+  | Failure x | Invalid_argument x ->
+    Error (`Msg ("failed to decrypt: " ^ x))
 
 let pkcs5_2_encrypt (mac : [ `SHA1 | `SHA224 | `SHA256 | `SHA384 | `SHA512 ]) count algo password data =
   let module Hash = (val (Digestif.module_of_hash' (mac :> Digestif.hash'))) in
